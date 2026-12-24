@@ -1,0 +1,3 @@
+spring:
+  application:
+    name: meloforms3d-backend
