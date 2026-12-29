@@ -5,6 +5,7 @@ import com.meloforms3d.backend.dto.ProductPublicResponse;
 import com.meloforms3d.backend.dto.ProductRequest;
 import com.meloforms3d.backend.entity.Filament;
 import com.meloforms3d.backend.entity.Product;
+import com.meloforms3d.backend.entity.ProductImage;
 import com.meloforms3d.backend.mapper.ProductMapper;
 import com.meloforms3d.backend.repository.FilamentRepository;
 import com.meloforms3d.backend.repository.ProductRepository;
@@ -13,6 +14,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashSet;
@@ -23,13 +25,16 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ProductService {
 
+    private static final int MAX_IMAGES = 5;
+
     private final ProductRepository productRepository;
     private final FilamentRepository filamentRepository;
     private final ProductMapper productMapper;
+    private final ImageStorageService imageStorageService;
 
     @Transactional(readOnly = true)
     public List<ProductPublicResponse> findAllPublic() {
-        return productRepository.findByActiveTrueOrderByCreatedAtDesc().stream()
+        return productRepository.findByActiveTrueAndImagesIsNotEmptyOrderByCreatedAtDesc().stream()
                 .map(productMapper::toPublicResponse)
                 .toList();
     }
@@ -37,7 +42,7 @@ public class ProductService {
     @Transactional(readOnly = true)
     public ProductPublicResponse findPublicById(Long id) {
         Product product = getProduct(id);
-        if (!product.getActive()) {
+        if (!product.getActive() || product.getImages().isEmpty()) {
             throw productNotFound();
         }
         return productMapper.toPublicResponse(product);
@@ -72,7 +77,51 @@ public class ProductService {
 
     @Transactional
     public void delete(Long id) {
-        productRepository.delete(getProduct(id));
+        Product product = getProduct(id);
+        List<String> fileNames = product.getImages().stream()
+                .map(ProductImage::getImagePath)
+                .toList();
+        productRepository.delete(product);
+        productRepository.flush();
+        fileNames.forEach(imageStorageService::delete);
+    }
+
+    @Transactional
+    public ProductAdminResponse addImages(Long id, List<MultipartFile> files) {
+        Product product = getProduct(id);
+        List<ProductImage> images = product.getImages();
+        if (images.size() + files.size() > MAX_IMAGES) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A product can have at most 5 images");
+        }
+        for (MultipartFile file : files) {
+            ProductImage image = new ProductImage();
+            image.setProduct(product);
+            image.setImagePath(imageStorageService.save(file));
+            image.setDisplayOrder(images.size() + 1);
+            images.add(image);
+        }
+        productRepository.flush();
+        return productMapper.toAdminResponse(product);
+    }
+
+    @Transactional
+    public ProductAdminResponse deleteImage(Long id, Long imageId) {
+        Product product = getProduct(id);
+        List<ProductImage> images = product.getImages();
+        ProductImage image = images.stream()
+                .filter(item -> item.getId().equals(imageId))
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Image not found"));
+        if (images.size() == 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A product must have at least 1 image");
+        }
+        images.remove(image);
+        for (int i = 0; i < images.size(); i++) {
+            images.get(i).setDisplayOrder(i + 1);
+        }
+        productRepository.flush();
+        imageStorageService.delete(image.getImagePath());
+        return productMapper.toAdminResponse(product);
     }
 
     private Product getProduct(Long id) {

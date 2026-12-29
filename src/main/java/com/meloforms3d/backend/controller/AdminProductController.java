@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -42,5 +43,16 @@ public class AdminProductController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id) {
         productService.delete(id);
+    }
+
+    @PostMapping("/{id}/images")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProductAdminResponse addImages(@PathVariable Long id, @RequestParam List<MultipartFile> files) {
+        return productService.addImages(id, files);
+    }
+
+    @DeleteMapping("/{id}/images/{imageId}")
+    public ProductAdminResponse deleteImage(@PathVariable Long id, @PathVariable Long imageId) {
+        return productService.deleteImage(id, imageId);
     }
 }
