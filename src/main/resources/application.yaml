@@ -16,5 +16,16 @@ spring:
       max-file-size: 25MB
       max-request-size: 130MB
 
+server:
+  servlet:
+    session:
+      timeout: 24h
+      cookie:
+        http-only: true
+        same-site: lax
+
 app:
   upload-dir: ${UPLOAD_DIR:uploads}
+  admin:
+    username: ${ADMIN_USERNAME}
+    password: ${ADMIN_PASSWORD}
